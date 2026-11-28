@@ -106,7 +106,7 @@ button.b:disabled{opacity:.3}
       <div class="small" id="rSrc"></div>
     </div>
   </div>
-  <div class="right"><svg id="rfield" viewBox="20 40 270 330" preserveAspectRatio="xMidYMid meet"></svg></div>
+  <div class="right"><svg id="rfield" viewBox="0 30 300 350" preserveAspectRatio="xMidYMid meet"></svg></div>
 </main>
 
 <script>
@@ -148,20 +148,27 @@ const CONFIG = {
   LEVEL_TOL: 6,            // ± this (in field units) counts as "same height"
 
   // ---------- results / reveal ----------
-  R_KICKER: "Your toasts",
+  R_KICKER: "Your readings",
+  // scene: "toast" (glasses + heights) or "words" (lines through the words)
   STEPS: [
-    {q:"What did you just do?", sub:"Every outline is one of your glasses."},
-    {q:"And what did you see?", sub:"", bars:true},
-    {q:"He is 28.<br>The other man is his girlfriend's father.", sub:"Without knowing who he is, you couldn't know. That's the gap my project is about."},
-    {q:"A Korean reading.", sub:"<span class='or'>[Friend's words — fill in after the dinner, e.g. “With someone older, your glass goes lower. Both hands. It shows you know your place.”]</span>", korean:true},
-    {q:"Would you reconsider?", sub:"Your toast was one reading among many.", korean:true}
+    {scene:"toast", q:"What did you just do?", sub:"Every outline is one of your glasses."},
+    {scene:"toast", q:"You're 28.<br>He is your girlfriend's father.", sub:"Now you know who you toasted. Before, you couldn't have known."},
+    {scene:"toast", korean:true, q:"How you'd toast him in Korea.", sub:"<span class='or'>[Friend's words on the toast — fill in after the dinner, e.g. “With someone older, your glass goes lower. Both hands.”]</span>"},
+    {scene:"words", q:"And what did you see?", sub:"Every line runs from your glass through the words you chose."},
+    {scene:"words", korean:true, q:"How it reads in Korea.", sub:"<span class='or'>[Friend's words on the meaning — fill in after the dinner, e.g. “It shows you know your place.”]</span>"},
+    {scene:"words", korean:true, stats:true, q:"Would you reconsider?", sub:""}
   ],
   KOREAN: {
     contact: 22,   // how much lower the Korean glass sits (field units)
-    terms: [
-      {ko:"윗사람",   en:"the person above you",      x:150, y:62},
-      {ko:"두 손으로", en:"with both hands",          x:84,  y:300},
-      {ko:"존경",    en:"respect for someone older", x:74,  y:232}
+    // the Korean line through the word field, in this order — CHECK with your friend
+    words: [
+      {id:"respect",   ko:"존경"},
+      {id:"hierarchy", ko:"윗사람"},
+      {id:"humble",    ko:"겸손"}
+    ],
+    // Korean terms shown with the toast
+    toastTerms: [
+      {ko:"두 손으로", en:"with both hands", x:262, y:262}
     ],
     source: "1 Korean contributor · informal conversation · Dec 2026"
   }
@@ -198,6 +205,11 @@ function glassShape(parent,attrs={}){
   el("line",{x1:-G.b-2,y1:G.h*0.3,x2:G.b+2,y2:G.h*0.3,stroke:st,"stroke-width":sw*0.5},g);
   return g;
 }
+function seg(a,b,i){ // gently curved segment a→b
+  const mx=(a[0]+b[0])/2, my=(a[1]+b[1])/2, dx=b[0]-a[0], dy=b[1]-a[1], L=Math.hypot(dx,dy)||1, k=(i%2?1:-1)*L*0.14;
+  return `M${a[0].toFixed(1)} ${a[1].toFixed(1)} Q${(mx-dy/L*k).toFixed(1)} ${(my+dx/L*k).toFixed(1)} ${b[0].toFixed(1)} ${b[1].toFixed(1)}`;
+}
+function wordAnchor(w){return [w.x,w.y+(w.open?8:10)];}
 function place(g,x,y){g.setAttribute("transform",`translate(${x.toFixed(1)} ${y.toFixed(1)})`);}
 
 /* ============================================================
@@ -300,14 +312,10 @@ function initVote(){
     wordsG.querySelectorAll(".word").forEach(n=>n.classList.toggle("on",picked.includes(n.dataset.id)));
     updateBar();
   }
-  function seg(a,b,i){ // gently curved segment a→b
-    const mx=(a[0]+b[0])/2, my=(a[1]+b[1])/2, dx=b[0]-a[0], dy=b[1]-a[1], L=Math.hypot(dx,dy)||1, k=(i%2?1:-1)*L*0.14;
-    return `M${a[0]} ${a[1]} Q${(mx-dy/L*k).toFixed(1)} ${(my+dx/L*k).toFixed(1)} ${b[0]} ${b[1]}`;
-  }
   function redrawLines(animateLast){
     wlines.innerHTML="";
     const start=[pos.x,pos.y-G.h]; anchor.setAttribute("cx",start[0]); anchor.setAttribute("cy",start[1]);
-    const stops=[start,...picked.map(id=>{const w=CONFIG.WORDS.find(x=>x.id===id);return[w.x,w.y+(w.open?8:10)];})];
+    const stops=[start,...picked.map(id=>{const w=CONFIG.WORDS.find(x=>x.id===id);return wordAnchor(w);})];
     for(let i=1;i<stops.length;i++){
       const pa=el("path",{d:seg(stops[i-1],stops[i],i),fill:"none",stroke:"#1a1a1a","stroke-width":1.6,"stroke-linecap":"round"},wlines);
       if(animateLast&&i===stops.length-1){pa.style.setProperty("--len",pa.getTotalLength());pa.setAttribute("class","draw");pa.style.animationDuration=".6s";}
@@ -335,95 +343,142 @@ function setQ(q,h){$("vQ").textContent=q;$("vHint").textContent=h;}
 
 /* ============================================================
    RESULTS VIEW   → / space / click = next · ← = back · R = reload
+   Scene 1 "toast": your glasses + heights (+ Korean toast)
+   Scene 2 "words": your lines through the words (+ Korean line)
    ============================================================ */
 function initResults(){
   document.body.style.touchAction="auto";
   $("vote").style.display="none"; $("results").style.display="flex";
   $("rKicker").textContent=CONFIG.R_KICKER;
-  const svg=$("rfield");
-  const rim=H.y-G.h;
-  const guide=el("g",{},svg);
-  el("line",{x1:24,y1:rim,x2:286,y2:rim,stroke:"#d9d6ce","stroke-width":.8,"stroke-dasharray":"3 4"},guide);
-  const gl=el("text",{x:24,y:rim-5,"font-size":7,fill:"#8a8780"},guide); gl.textContent="his rim";
-  const trails=el("g",{},svg), ghosts=el("g",{},svg);
-  const his=glassShape(svg,{"stroke-width":2}); place(his,H.x,H.y);
-  const hl=el("text",{x:H.x,y:H.y+G.h+16,"text-anchor":"middle","font-size":9,fill:"#8a8780"},svg); hl.textContent="his glass";
-  const kLayer=el("g",{},svg), tally=el("g",{},svg);
-  let step=0, rows=[], shown=new Set();
+  const svg=$("rfield"), K=CONFIG.KOREAN;
+  const rim=H.y-G.h, kEnd=[H.x+TOUCH,H.y+K.contact];
+  const sceneStyle="transition:opacity .8s ease";
+
+  // ---------- scene 1: toast ----------
+  const T=el("g",{style:sceneStyle},svg);
+  el("line",{x1:8,y1:rim,x2:292,y2:rim,stroke:"#d9d6ce","stroke-width":.8,"stroke-dasharray":"3 4"},T);
+  const gl=el("text",{x:8,y:rim-5,"font-size":7,fill:"#8a8780"},T); gl.textContent="his rim";
+  const trails=el("g",{},T), ghosts=el("g",{},T);
+  place(glassShape(T,{"stroke-width":2}),H.x,H.y);
+  const hl=el("text",{x:H.x,y:H.y+G.h+16,"text-anchor":"middle","font-size":9,fill:"#8a8780"},T); hl.textContent="his glass";
+  const tally=el("g",{},T), kT=el("g",{},T);
+
+  // ---------- scene 2: words ----------
+  const W=el("g",{style:sceneStyle+";opacity:0"},svg);
+  const faint=el("g",{opacity:.12},W); place(glassShape(faint),H.x,H.y);
+  const wLines=el("g",{},W), wPills=el("g",{},W), kW=el("g",{},W);
+
+  let step=0, rows=[], shown=new Set(), lastWordsKey="";
   $("rSteps").innerHTML=CONFIG.STEPS.map(()=>"<i></i>").join("");
+
+  const endOf=r=>{const e=r.path&&r.path.length?r.path[r.path.length-1]:[H.x+TOUCH,H.y+(+r.contact||0)];const side=e[0]>=H.x?1:-1;return[H.x+side*TOUCH,H.y+(+r.contact||0)];};
+  const animate=(p,dur)=>{p.style.setProperty("--len",p.getTotalLength());p.setAttribute("class","draw");if(dur)p.style.animationDuration=dur;};
 
   function render(){
     const s=CONFIG.STEPS[step];
     $("rQ").innerHTML=s.q; $("rSub").innerHTML=s.sub;
-    $("bars").classList.toggle("on",!!s.bars);
     [...$("rSteps").children].forEach((n,i)=>n.classList.toggle("on",i<=step));
-    $("rSrc").textContent=s.korean?CONFIG.KOREAN.source:"";
-    trails.style.opacity=s.korean?.25:1; ghosts.style.opacity=s.korean?.35:1;
-    if(s.korean&&!kLayer.childElementCount) drawKorean();
-    if(!s.korean) kLayer.innerHTML="";
-    updateText();
+    $("rSrc").textContent=s.korean?K.source:"";
+    const toast=s.scene==="toast";
+    T.style.opacity=toast?1:0; W.style.opacity=toast?0:1;
+    // dim the jury layer a bit while the Korean layer is on
+    trails.style.opacity=ghosts.style.opacity=(toast&&s.korean)?.4:1;
+    wLines.style.opacity=(!toast&&s.korean)?.45:1;
+    if(toast){ if(s.korean&&!kT.childElementCount) drawKoreanToast(); if(!s.korean) kT.innerHTML=""; }
+    else{ buildWords(true); if(s.korean) drawKoreanWords(); else kW.innerHTML=""; }
+    if(s.stats) $("rSub").innerHTML=statsText();
   }
-  function drawKorean(){
-    const K=CONFIG.KOREAN, ex=H.x+TOUCH, ey=H.y+K.contact;
-    const path=[[S.x,S.y],[S.x+10,S.y-60],[ex+12,ey+60],[ex,ey]];
-    [offset(path,-2.4),offset(path,2.4)].forEach(p=>{
-      const pa=el("path",{d:smoothD(p),fill:"none",stroke:"#e8682a","stroke-width":2,"stroke-linecap":"round",class:"draw"},kLayer);
-      pa.style.setProperty("--len",pa.getTotalLength());
+
+  // ----- scene 1 -----
+  function drawKoreanToast(){
+    const path=[[S.x,S.y],[S.x+10,S.y-60],[kEnd[0]+12,kEnd[1]+60],kEnd];
+    [offset(path,-2.4),offset(path,2.4)].forEach(p=>animate(el("path",{d:smoothD(p),fill:"none",stroke:"#e8682a","stroke-width":2,"stroke-linecap":"round"},kT)));
+    place(glassShape(kT,{stroke:"#e8682a","stroke-width":2.4,class:"fade",style:"animation-delay:1.1s"}),kEnd[0],kEnd[1]);
+    el("line",{x1:kEnd[0]-G.w-4,y1:kEnd[1]-G.h,x2:kEnd[0]+G.w+8,y2:kEnd[1]-G.h,stroke:"#e8682a","stroke-width":.8,"stroke-dasharray":"2 3",class:"fade",style:"animation-delay:1.3s"},kT);
+    K.toastTerms.forEach((t,i)=>{
+      const g=el("g",{class:"fade",style:`animation-delay:${1.4+i*.35}s`},kT);
+      const a=el("text",{x:t.x,y:t.y,"text-anchor":"middle","font-size":14,fill:"#e8682a"},g);a.textContent=t.ko;
+      const b=el("text",{x:t.x,y:t.y+11,"text-anchor":"middle","font-size":7,fill:"#e8682a"},g);b.textContent=t.en;
     });
-    const kg=glassShape(kLayer,{stroke:"#e8682a","stroke-width":2.4,class:"fade",style:"animation-delay:1.1s"}); place(kg,ex,ey);
-    el("line",{x1:ex-G.w-4,y1:ey-G.h,x2:ex+G.w+30,y2:ey-G.h,stroke:"#e8682a","stroke-width":.8,"stroke-dasharray":"2 3",class:"fade",style:"animation-delay:1.3s"},kLayer);
-    K.terms.forEach((t,i)=>{
-      const g=el("g",{class:"fade",style:`animation-delay:${1.4+i*.35}s`},kLayer);
-      const a=el("text",{x:t.x,y:t.y,"text-anchor":"middle","font-size":15,fill:"#e8682a"},g);a.textContent=t.ko;
-      const b=el("text",{x:t.x,y:t.y+12,"text-anchor":"middle","font-size":8,fill:"#e8682a"},g);b.textContent=t.en;
-    });
   }
-  function updateText(){
-    const n=rows.length, h={higher:0,level:0,lower:0};
-    rows.forEach(r=>h[heightClass(+r.contact||0)]++);
-    tally.innerHTML="";
-    if(n){
-      const t=el("text",{x:262,y:rim+4,"font-size":8,fill:"#8a8780","text-anchor":"middle"},tally);
-      [[h.higher+" higher"],[h.level+" same"],[h.lower+" lower"]].forEach(([s],i)=>{const sp=el("tspan",{x:262,dy:i?11:0},t);sp.textContent=s;});
-    }
-    const counts={}; rows.forEach(r=>(r.words||[]).forEach(w=>counts[w]=(counts[w]||0)+1));
-    const max=Math.max(1,...Object.values(counts));
-    const order=[...CONFIG.WORDS].sort((a,b)=>(counts[b.id]||0)-(counts[a.id]||0)).filter(w=>counts[w.id]);
-    $("bars").innerHTML=order.map(w=>`<div class="brow"><span>${w.id}</span><div class="track"><div class="fill" style="width:${counts[w.id]/max*100}%"></div></div><span class="n">${counts[w.id]}</span></div>`).join("");
-    if(CONFIG.STEPS[step].bars && n){
-      const why=r=>(r.words||[]).some(w=>CONFIG.WHY_WORDS.includes(w));
-      const lower=rows.filter(r=>heightClass(+r.contact||0)==="lower");
-      const named=rows.filter(why);
-      const namedNotLower=named.filter(r=>heightClass(+r.contact||0)!=="lower").length;
-      let s="";
-      if(lower.length) s+=`<b>${lower.length}</b> of you toasted lower. <b>${lower.filter(why).length}</b> of them named why.<br>`;
-      if(named.length) s+=`<b>${named.length}</b> of you saw respect or hierarchy. <b>${namedNotLower}</b> of them toasted at his height or higher.`;
-      $("rSub").innerHTML=s;
-    }
-    $("rCount").textContent=n+(n===1?" toast":" toasts")+(CONFIG.SCRIPT_URL?"":" · demo mode");
-  }
-  function addRows(){
+  function addToastRows(){
     rows.forEach((r,i)=>{
       const key=r.t+"|"+i; if(shown.has(key)) return; shown.add(key);
-      if(r.path&&r.path.length>1){
-        const p=el("path",{d:smoothD(r.path),fill:"none",stroke:"#1a1a1a","stroke-width":.8,"stroke-opacity":.35,"stroke-linecap":"round",class:"draw"},trails);
-        p.style.setProperty("--len",p.getTotalLength());
-      }
-      const end=r.path&&r.path.length?r.path[r.path.length-1]:[H.x+TOUCH,H.y];
-      const side=end[0]>=H.x?1:-1;
-      const g=glassShape(ghosts,{"stroke-width":1,stroke:"#1a1a1a",class:"fade",style:"animation-delay:1s;opacity:0"});
+      if(r.path&&r.path.length>1) animate(el("path",{d:smoothD(r.path),fill:"none",stroke:"#1a1a1a","stroke-width":.8,"stroke-opacity":.35,"stroke-linecap":"round"},trails));
+      const e=endOf(r);
+      const g=glassShape(ghosts,{"stroke-width":1,class:"fade",style:"animation-delay:1s;opacity:0"});
       g.querySelector("path").setAttribute("stroke-opacity",.45); g.querySelector("line").setAttribute("stroke-opacity",.3);
-      place(g,H.x+side*TOUCH,H.y+(+r.contact||0));
+      place(g,e[0],e[1]);
     });
-    updateText();
+    const h={higher:0,level:0,lower:0}; rows.forEach(r=>h[heightClass(+r.contact||0)]++);
+    tally.innerHTML="";
+    if(rows.length){
+      const t=el("text",{x:274,y:rim+14,"font-size":8,fill:"#8a8780","text-anchor":"middle"},tally);
+      [h.higher+" higher",h.level+" same",h.lower+" lower"].forEach((s,i)=>{const sp=el("tspan",{x:274,dy:i?11:0},t);sp.textContent=s;});
+    }
   }
+
+  // ----- scene 2 -----
+  function buildWords(anim){
+    const key=rows.length+"";
+    if(!anim && key===lastWordsKey) return; lastWordsKey=key;
+    wLines.innerHTML=""; wPills.innerHTML="";
+    const counts={}; rows.forEach(r=>(r.words||[]).forEach(w=>counts[w]=(counts[w]||0)+1));
+    const max=Math.max(1,...Object.values(counts));
+    rows.forEach((r,ri)=>{
+      const e=endOf(r), stops=[[e[0],e[1]-G.h],...(r.words||[]).map(id=>CONFIG.WORDS.find(w=>w.id===id)).filter(Boolean).map(wordAnchor)];
+      for(let i=1;i<stops.length;i++){
+        const p=el("path",{d:seg(stops[i-1],stops[i],i+ri),fill:"none",stroke:"#1a1a1a","stroke-width":.9,"stroke-opacity":.38,"stroke-linecap":"round"},wLines);
+        if(anim){animate(p,"1s");p.style.animationDelay=(ri*0.06+i*0.25)+"s";}
+      }
+      el("circle",{cx:e[0],cy:e[1]-G.h,r:1.6,fill:"#1a1a1a","fill-opacity":.5},wLines);
+    });
+    CONFIG.WORDS.forEach(w=>{
+      const n=counts[w.id]||0, fs=w.open?11:14, tw=w.id.length*fs*0.52+12;
+      const g=el("g",{"data-id":w.id},wPills);
+      el("rect",{x:w.x-tw/2,y:w.y-fs*0.9,width:tw,height:fs*1.6,rx:fs*0.8,fill:"#f8f7f3",stroke:w.open?"#8a8780":"none","stroke-dasharray":w.open?"2 3":""},g);
+      const t=el("text",{x:w.x,y:w.y+fs*0.32,"text-anchor":"middle","font-size":fs,fill:w.open?"#8a8780":"#1a1a1a","fill-opacity":n?0.45+0.55*n/max:0.3},g); t.textContent=w.id;
+      if(n){const c=el("text",{x:w.x+tw/2+2,y:w.y-fs*0.4,"font-size":7,fill:"#8a8780"},g); c.textContent=n;}
+    });
+  }
+  function drawKoreanWords(){
+    if(kW.childElementCount) return;
+    const stops=[[kEnd[0],kEnd[1]-G.h],...K.words.map(k=>wordAnchor(CONFIG.WORDS.find(w=>w.id===k.id)))];
+    for(let i=1;i<stops.length;i++){
+      const pts=[stops[i-1],stops[i]];
+      [-2.2,2.2].forEach(o=>{
+        const a=offset(pts,o);
+        const p=el("path",{d:seg(a[0],a[1],i+7),fill:"none",stroke:"#e8682a","stroke-width":1.8,"stroke-linecap":"round"},kW);
+        animate(p,".9s"); p.style.animationDelay=(0.2+(i-1)*0.8)+"s";
+      });
+    }
+    el("circle",{cx:stops[0][0],cy:stops[0][1],r:3,fill:"#e8682a"},kW);
+    K.words.forEach((k,i)=>{
+      const w=CONFIG.WORDS.find(x=>x.id===k.id), fs=14, tw=w.id.length*fs*0.52+12;
+      const g=el("g",{class:"fade",style:`animation-delay:${0.9+i*0.8}s`},kW);
+      el("rect",{x:w.x-tw/2,y:w.y-fs*0.9,width:tw,height:fs*1.6,rx:fs*0.8,fill:"#e8682a"},g);
+      const t=el("text",{x:w.x,y:w.y+fs*0.32,"text-anchor":"middle","font-size":fs,fill:"#f8f7f3"},g); t.textContent=w.id;
+      const ko=el("text",{x:w.x,y:w.y-fs*1.15,"text-anchor":"middle","font-size":12,fill:"#e8682a"},g); ko.textContent=k.ko;
+    });
+  }
+  function statsText(){
+    const n=rows.length; if(!n) return "";
+    const why=r=>(r.words||[]).some(w=>CONFIG.WHY_WORDS.includes(w));
+    const lower=rows.filter(r=>heightClass(+r.contact||0)==="lower").length;
+    const named=rows.filter(why).length;
+    return `<b>${lower}</b> of ${n} of you toasted lower.<br><b>${named}</b> of ${n} of you named the hierarchy.<br>Your reading was one of many.`;
+  }
+
   async function load(){
     try{
       if(CONFIG.SCRIPT_URL){
         const res=await fetch(CONFIG.SCRIPT_URL+"?session="+encodeURIComponent(SESSION)+"&_="+Date.now());
         rows=(await res.json()).rows||[];
       }else rows=JSON.parse(store("ct_demo_"+SESSION)||"[]").map((r,i)=>({...r,t:"d"+i}));
-      addRows();
+      addToastRows();
+      if(CONFIG.STEPS[step].scene==="words") buildWords(false);
+      if(CONFIG.STEPS[step].stats) $("rSub").innerHTML=statsText();
+      $("rCount").textContent=rows.length+(rows.length===1?" reading":" readings")+(CONFIG.SCRIPT_URL?"":" · demo mode");
     }catch(e){$("rCount").textContent="Can't reach the sheet — check SCRIPT_URL";}
   }
   const next=()=>{step=Math.min(step+1,CONFIG.STEPS.length-1);render();};
