@@ -145,8 +145,8 @@ const CONFIG = {
   INTRO_BUTTON: "Raise your glass",
   ACT_Q: "Toast him.",
   ACT_HINT: "Drag your glass to his.",
-  NAME_Q: "What did you see in the video?",
-  NAME_HINT: "Tap the words that fit. Up to 3.",
+  NAME_Q: "How do you read this toast?",
+  NAME_HINT: "Tap the words that fit your interpretation best. Up to 3.",
   // extra question, only for Korean contributors (?session=korean)
   NOTE_Q: "In one sentence: what does this toast mean to you?",
   WHO_Q: "Who are you? (e.g. Korean teacher, 34)",
@@ -188,9 +188,9 @@ const CONFIG = {
   STEPS: [
     {scene:"toast", q:"What did you just do?", sub:"Every outline is one of your glasses."},
     {scene:"toast", toastStats:true, q:"You knew who he was.", sub:""},
-    {scene:"toast", korean:true, q:"How you'd toast him in Korea.", sub:"", quote:0},
-    {scene:"words", q:"And what did you see?", sub:"Every line runs from your glass through the words you chose."},
-    {scene:"words", korean:true, q:"How it reads in Korea.", sub:"", quote:1},
+    {scene:"toast", korean:true, q:"How some Koreans would toast him.", sub:"", quote:0},
+    {scene:"words", q:"And how did you read it?", sub:"Every line runs from your glass through the words you chose."},
+    {scene:"words", korean:true, q:"How some Koreans read it.", sub:"", quote:1},
     {scene:"words", korean:true, stats:true, q:"Would you reconsider?", sub:""}
   ],
   KOREAN: {
