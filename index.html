@@ -42,6 +42,9 @@ button.b:disabled{opacity:.3}
 #done .q{font-size:32px}
 #toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);font-size:13px;background:var(--ink);color:var(--bg);padding:8px 12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;z-index:9}
 #toast.on{opacity:1}
+#intro{display:none;position:fixed;inset:0;background:var(--bg);padding:28px;flex-direction:column;justify-content:center;gap:22px;z-index:5}
+#intro .q{font-size:27px;line-height:1.22}
+#intro button{flex:0 0 auto;align-self:flex-start;padding:14px 26px}
 
 /* ---------- results view ---------- */
 #results{display:none;height:100%;padding:5vh 5vw;gap:4vw}
@@ -90,6 +93,11 @@ button.b:disabled{opacity:.3}
   <div class="hint" style="font-size:16px;margin-top:14px">We'll come back to your toast at the end.</div>
 </div>
 <div id="toast"></div>
+<div id="intro">
+  <div class="kicker" id="iKicker"></div>
+  <div class="q" id="iText"></div>
+  <button class="b primary" id="iGo"></button>
+</div>
 
 <!-- ================= RESULTS VIEW ================= -->
 <main id="results">
@@ -121,6 +129,8 @@ const CONFIG = {
 
   // ---------- phone texts ----------
   KICKER: "A dinner in Seoul",
+  INTRO: "You're 27. Tonight you meet your girlfriend's parents for the first time.<br><br>Her father has just filled your glass.",
+  INTRO_BUTTON: "Raise your glass",
   ACT_Q: "Toast him.",
   ACT_HINT: "Drag your glass to his.",
   NAME_Q: "What did you see in the video?",
@@ -129,17 +139,21 @@ const CONFIG = {
   // ---------- word field (x/y in a 300 × 400 field) ----------
   // If you change ids, change ALLOWED in Code.gs too.
   WORDS: [
-    {id:"respect",   x:78,  y:70},  {id:"cheers",    x:200, y:58},
-    {id:"habit",     x:150, y:112}, {id:"polite",    x:250, y:120},
-    {id:"warm",      x:52,  y:150}, {id:"hierarchy", x:168, y:170},
-    {id:"careful",   x:86,  y:218}, {id:"friendly",  x:226, y:228},
-    {id:"humble",    x:150, y:276}, {id:"formal",    x:58,  y:300},
-    {id:"awkward",   x:246, y:296}, {id:"toast",     x:112, y:350},
-    {id:"nothing fits", x:220, y:356, open:true}
+    // left column: where the Korean reading will sit (keep the Korean words here)
+    {id:"respect",   x:60,  y:52},  {id:"hierarchy", x:62,  y:112},
+    {id:"humble",    x:56,  y:172}, {id:"duty",      x:66,  y:232},
+    {id:"gratitude", x:60,  y:292}, {id:"status",    x:58,  y:352},
+    // middle + right: everything else
+    {id:"habit",     x:156, y:62},  {id:"cheers",    x:242, y:48},
+    {id:"polite",    x:150, y:124}, {id:"friendly",  x:240, y:110},
+    {id:"careful",   x:156, y:186}, {id:"warm",      x:246, y:172},
+    {id:"formal",    x:150, y:246}, {id:"equal",     x:242, y:234},
+    {id:"toast",     x:156, y:306}, {id:"playful",   x:240, y:294},
+    {id:"awkward",   x:150, y:360}, {id:"nothing fits", x:238, y:356, open:true}
   ],
   MAX_WORDS: 3,
   // words that name the hierarchy (used for the "doing vs naming" line in the results)
-  WHY_WORDS: ["respect","hierarchy","humble"],
+  WHY_WORDS: ["respect","hierarchy","humble","duty","status"],
 
   // ---------- glasses ----------
   HIM:   {x:150, y:140},   // centre of his glass
@@ -152,7 +166,7 @@ const CONFIG = {
   // scene: "toast" (glasses + heights) or "words" (lines through the words)
   STEPS: [
     {scene:"toast", q:"What did you just do?", sub:"Every outline is one of your glasses."},
-    {scene:"toast", q:"You're 28.<br>He is your girlfriend's father.", sub:"Now you know who you toasted. Before, you couldn't have known."},
+    {scene:"toast", toastStats:true, q:"You knew who he was.", sub:""},
     {scene:"toast", korean:true, q:"How you'd toast him in Korea.", sub:"<span class='or'>[Friend's words on the toast — fill in after the dinner, e.g. “With someone older, your glass goes lower. Both hands.”]</span>"},
     {scene:"words", q:"And what did you see?", sub:"Every line runs from your glass through the words you chose."},
     {scene:"words", korean:true, q:"How it reads in Korea.", sub:"<span class='or'>[Friend's words on the meaning — fill in after the dinner, e.g. “It shows you know your place.”]</span>"},
@@ -168,7 +182,7 @@ const CONFIG = {
     ],
     // Korean terms shown with the toast
     toastTerms: [
-      {ko:"두 손으로", en:"with both hands", x:262, y:262}
+      {ko:"두 손으로", en:"with both hands", x:46, y:262}
     ],
     source: "1 Korean contributor · informal conversation · Dec 2026"
   }
@@ -219,10 +233,16 @@ function initVote(){
   $("vKicker").textContent=CONFIG.KICKER;
   setQ(CONFIG.ACT_Q,CONFIG.ACT_HINT);
   if(!TEST&&store("ct_voted_"+SESSION)==="1"){$("done").style.display="flex";return;}
+  // intro screen: the scene, before the toast
+  $("iKicker").textContent=CONFIG.KICKER; $("iText").innerHTML=CONFIG.INTRO; $("iGo").textContent=CONFIG.INTRO_BUTTON;
+  $("intro").style.display="flex"; $("iGo").onclick=()=>{$("intro").style.display="none";};
+  // stop iOS pinch-zoom so two fingers can hold the glass
+  ["gesturestart","gesturechange"].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));
 
   const svg=$("field");
   const scene=el("g",{id:"scene"},svg);
   const trail=el("path",{fill:"none",stroke:"#1a1a1a","stroke-width":1.2,"stroke-opacity":.6,"stroke-linecap":"round"},scene);
+  const trail2=el("path",{fill:"none",stroke:"#1a1a1a","stroke-width":1.2,"stroke-opacity":.6,"stroke-linecap":"round"},scene);
   const his=glassShape(scene); place(his,H.x,H.y);
   const hisLab=el("text",{x:H.x,y:H.y+G.h+16,"text-anchor":"middle","font-size":10,fill:"#8a8780"},scene); hisLab.textContent="his glass";
   const clink=el("g",{opacity:0},scene);
@@ -233,6 +253,8 @@ function initVote(){
   const anchor=el("circle",{r:3.5,fill:"#1a1a1a",opacity:0},svg);
 
   let pos={x:S.x,y:S.y}, phase="act", dragging=false, grab={dx:0,dy:0}, snapped=null, pts=[], contact=null;
+  let lead=null, fingers=new Set(), hands=1;   // two fingers on the glass = both hands
+  function drawTrail(){ if(hands===2&&pts.length>1){trail.setAttribute("d",smoothD(offset(pts,-2.2)));trail2.setAttribute("d",smoothD(offset(pts,2.2)));} else {trail.setAttribute("d",smoothD(pts));trail2.setAttribute("d","");} }
   let picked=[];
   function drawMine(){place(mine,pos.x,pos.y); myLab.setAttribute("x",pos.x); myLab.setAttribute("y",pos.y+G.h+16); myLab.style.opacity=(pos.x===S.x&&pos.y===S.y)?1:0; hisLab.style.opacity=snapped?0:1;}
   drawMine();
@@ -251,8 +273,11 @@ function initVote(){
   svg.addEventListener("pointerdown",e=>{
     const p=pt(e);
     if(phase==="act"){
+      fingers.add(e.pointerId);
+      if(dragging){ if(Math.hypot(p.x-pos.x,p.y-pos.y)<90){hands=2;drawTrail();} return; }
       if(!onGlass(p)){toast("Hold your glass and drag it");return;}
-      dragging=true; grab={dx:pos.x-p.x,dy:pos.y-p.y}; svg.setPointerCapture(e.pointerId);
+      dragging=true; lead=e.pointerId; grab={dx:pos.x-p.x,dy:pos.y-p.y}; svg.setPointerCapture(e.pointerId);
+      if(fingers.size>1) hands=2;
       if(!pts.length) pts=[[Math.round(pos.x),Math.round(pos.y)]];
     } else if(phase==="name"){
       tapWord(p);
@@ -260,7 +285,7 @@ function initVote(){
   });
   svg.addEventListener("pointermove",e=>{
     const p=pt(e);
-    if(dragging){
+    if(dragging&&e.pointerId===lead){
       let x=p.x+grab.dx, y=p.y+grab.dy;
       x=Math.max(G.w,Math.min(300-G.w,x)); y=Math.max(G.h+4,Math.min(400-G.h-20,y));
       const dx=x-H.x, dy=y-H.y;
@@ -272,11 +297,12 @@ function initVote(){
       } else snapped=false;
       pos={x,y}; drawMine(); showClink(snapped);
       const l=pts[pts.length-1];
-      if(Math.hypot(x-l[0],y-l[1])>3 && pts.length<200){pts.push([Math.round(x),Math.round(y)]);trail.setAttribute("d",smoothD(pts));}
+      if(Math.hypot(x-l[0],y-l[1])>3 && pts.length<200){pts.push([Math.round(x),Math.round(y)]);drawTrail();}
     }
   });
-  const end=()=>{
-    if(dragging){
+  const end=e=>{
+    fingers.delete(e.pointerId);
+    if(dragging&&e.pointerId===lead){
       dragging=false;
       if(snapped){
         contact=Math.round(pos.y-H.y);    // + = your glass lower than his, − = higher
@@ -328,7 +354,7 @@ function initVote(){
   $("redo").onclick=()=>{picked=[];redrawLines(false);wordsG.querySelectorAll(".word").forEach(n=>n.classList.remove("on"));updateBar();};
   $("send").onclick=async()=>{
     $("send").disabled=true;
-    const vote={session:SESSION,words:picked,contact,path:pts,device:TEST?"test":"phone"};
+    const vote={session:SESSION,words:picked,contact,hands,path:pts,device:TEST?"test":"phone"};
     try{
       if(CONFIG.SCRIPT_URL){
         await fetch(CONFIG.SCRIPT_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(vote)});
@@ -351,13 +377,13 @@ function initResults(){
   $("vote").style.display="none"; $("results").style.display="flex";
   $("rKicker").textContent=CONFIG.R_KICKER;
   const svg=$("rfield"), K=CONFIG.KOREAN;
-  const rim=H.y-G.h, kEnd=[H.x+TOUCH,H.y+K.contact];
+  const rim=H.y-G.h, kEnd=[H.x-TOUCH,H.y+K.contact], kStart=[2*H.x-S.x,S.y];   // Korean toast comes from the left
   const sceneStyle="transition:opacity .8s ease";
 
   // ---------- scene 1: toast ----------
   const T=el("g",{style:sceneStyle},svg);
   el("line",{x1:8,y1:rim,x2:292,y2:rim,stroke:"#d9d6ce","stroke-width":.8,"stroke-dasharray":"3 4"},T);
-  const gl=el("text",{x:8,y:rim-5,"font-size":7,fill:"#8a8780"},T); gl.textContent="his rim";
+  const gl=el("text",{x:292,y:rim-5,"font-size":7,fill:"#8a8780","text-anchor":"end"},T); gl.textContent="his rim";
   const trails=el("g",{},T), ghosts=el("g",{},T);
   place(glassShape(T,{"stroke-width":2}),H.x,H.y);
   const hl=el("text",{x:H.x,y:H.y+G.h+16,"text-anchor":"middle","font-size":9,fill:"#8a8780"},T); hl.textContent="his glass";
@@ -387,14 +413,15 @@ function initResults(){
     if(toast){ if(s.korean&&!kT.childElementCount) drawKoreanToast(); if(!s.korean) kT.innerHTML=""; }
     else{ buildWords(true); if(s.korean) drawKoreanWords(); else kW.innerHTML=""; }
     if(s.stats) $("rSub").innerHTML=statsText();
+    if(s.toastStats) $("rSub").innerHTML=toastStatsText();
   }
 
   // ----- scene 1 -----
   function drawKoreanToast(){
-    const path=[[S.x,S.y],[S.x+10,S.y-60],[kEnd[0]+12,kEnd[1]+60],kEnd];
+    const path=[kStart,[kStart[0]-10,kStart[1]-60],[kEnd[0]-12,kEnd[1]+60],kEnd];
     [offset(path,-2.4),offset(path,2.4)].forEach(p=>animate(el("path",{d:smoothD(p),fill:"none",stroke:"#e8682a","stroke-width":2,"stroke-linecap":"round"},kT)));
     place(glassShape(kT,{stroke:"#e8682a","stroke-width":2.4,class:"fade",style:"animation-delay:1.1s"}),kEnd[0],kEnd[1]);
-    el("line",{x1:kEnd[0]-G.w-4,y1:kEnd[1]-G.h,x2:kEnd[0]+G.w+8,y2:kEnd[1]-G.h,stroke:"#e8682a","stroke-width":.8,"stroke-dasharray":"2 3",class:"fade",style:"animation-delay:1.3s"},kT);
+    el("line",{x1:kEnd[0]-G.w-8,y1:kEnd[1]-G.h,x2:kEnd[0]+G.w+4,y2:kEnd[1]-G.h,stroke:"#e8682a","stroke-width":.8,"stroke-dasharray":"2 3",class:"fade",style:"animation-delay:1.3s"},kT);
     K.toastTerms.forEach((t,i)=>{
       const g=el("g",{class:"fade",style:`animation-delay:${1.4+i*.35}s`},kT);
       const a=el("text",{x:t.x,y:t.y,"text-anchor":"middle","font-size":14,fill:"#e8682a"},g);a.textContent=t.ko;
@@ -404,7 +431,10 @@ function initResults(){
   function addToastRows(){
     rows.forEach((r,i)=>{
       const key=r.t+"|"+i; if(shown.has(key)) return; shown.add(key);
-      if(r.path&&r.path.length>1) animate(el("path",{d:smoothD(r.path),fill:"none",stroke:"#1a1a1a","stroke-width":.8,"stroke-opacity":.35,"stroke-linecap":"round"},trails));
+      if(r.path&&r.path.length>1){
+        const two=+r.hands===2, ps=two?[offset(r.path,-1.8),offset(r.path,1.8)]:[r.path];
+        ps.forEach(q=>animate(el("path",{d:smoothD(q),fill:"none",stroke:"#1a1a1a","stroke-width":.8,"stroke-opacity":two?.6:.35,"stroke-linecap":"round"},trails)));
+      }
       const e=endOf(r);
       const g=glassShape(ghosts,{"stroke-width":1,class:"fade",style:"animation-delay:1s;opacity:0"});
       g.querySelector("path").setAttribute("stroke-opacity",.45); g.querySelector("line").setAttribute("stroke-opacity",.3);
@@ -454,12 +484,18 @@ function initResults(){
     }
     el("circle",{cx:stops[0][0],cy:stops[0][1],r:3,fill:"#e8682a"},kW);
     K.words.forEach((k,i)=>{
-      const w=CONFIG.WORDS.find(x=>x.id===k.id), fs=14, tw=w.id.length*fs*0.52+12;
+      const w=CONFIG.WORDS.find(x=>x.id===k.id), fs=14, label=w.id+"  "+k.ko;
+      const tw=w.id.length*fs*0.52+k.ko.length*fs*0.95+20, cx=Math.max(w.x,tw/2+4);
       const g=el("g",{class:"fade",style:`animation-delay:${0.9+i*0.8}s`},kW);
-      el("rect",{x:w.x-tw/2,y:w.y-fs*0.9,width:tw,height:fs*1.6,rx:fs*0.8,fill:"#e8682a"},g);
-      const t=el("text",{x:w.x,y:w.y+fs*0.32,"text-anchor":"middle","font-size":fs,fill:"#f8f7f3"},g); t.textContent=w.id;
-      const ko=el("text",{x:w.x,y:w.y-fs*1.15,"text-anchor":"middle","font-size":12,fill:"#e8682a"},g); ko.textContent=k.ko;
+      el("rect",{x:cx-tw/2,y:w.y-fs*0.9,width:tw,height:fs*1.6,rx:fs*0.8,fill:"#e8682a"},g);
+      const t=el("text",{x:cx,y:w.y+fs*0.32,"text-anchor":"middle","font-size":fs,fill:"#f8f7f3"},g); t.textContent=label;
     });
+  }
+  function toastStatsText(){
+    const n=rows.length; if(!n) return "Your girlfriend's father, the oldest person at the table.";
+    const notLower=rows.filter(r=>heightClass(+r.contact||0)!=="lower").length;
+    const two=rows.filter(r=>+r.hands===2).length;
+    return `Your girlfriend's father, the oldest person at the table.<br><b>${notLower}</b> of ${n} of you still toasted at his height or higher.<br><b>${two}</b> of ${n} of you used both hands.`;
   }
   function statsText(){
     const n=rows.length; if(!n) return "";
@@ -478,6 +514,7 @@ function initResults(){
       addToastRows();
       if(CONFIG.STEPS[step].scene==="words") buildWords(false);
       if(CONFIG.STEPS[step].stats) $("rSub").innerHTML=statsText();
+      if(CONFIG.STEPS[step].toastStats) $("rSub").innerHTML=toastStatsText();
       $("rCount").textContent=rows.length+(rows.length===1?" reading":" readings")+(CONFIG.SCRIPT_URL?"":" · demo mode");
     }catch(e){$("rCount").textContent="Can't reach the sheet — check SCRIPT_URL";}
   }
