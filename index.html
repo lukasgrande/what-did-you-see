@@ -42,6 +42,9 @@ button.b:disabled{opacity:.3}
 #done .q{font-size:32px}
 #toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);font-size:13px;background:var(--ink);color:var(--bg);padding:8px 12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;z-index:9}
 #toast.on{opacity:1}
+#note{display:none;position:fixed;inset:0;background:var(--bg);padding:28px;flex-direction:column;justify-content:center;gap:16px;z-index:6}
+#note textarea,#note input{font:inherit;font-size:17px;padding:12px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:0;-webkit-user-select:text;user-select:text}
+#note button{flex:0 0 auto;align-self:flex-start;padding:14px 26px}
 #intro{display:none;position:fixed;inset:0;background:var(--bg);padding:28px;flex-direction:column;justify-content:center;gap:22px;z-index:5}
 #intro .q{font-size:27px;line-height:1.22}
 #intro button{flex:0 0 auto;align-self:flex-start;padding:14px 26px}
@@ -93,6 +96,13 @@ button.b:disabled{opacity:.3}
   <div class="hint" style="font-size:16px;margin-top:14px">We'll come back to your toast at the end.</div>
 </div>
 <div id="toast"></div>
+<div id="note">
+  <div class="kicker">One more thing</div>
+  <div class="q" id="nQ"></div>
+  <textarea id="nText" rows="3" maxlength="200"></textarea>
+  <input id="nWho" maxlength="40">
+  <button class="b primary" id="nSend">Send</button>
+</div>
 <div id="intro">
   <div class="kicker" id="iKicker"></div>
   <div class="q" id="iText"></div>
@@ -131,12 +141,15 @@ const CONFIG = {
 
   // ---------- phone texts ----------
   KICKER: "A dinner in Seoul",
-  INTRO: "You're 27. Tonight you meet your girlfriend's parents for the first time.<br><br>Her father has just filled your glass.",
+  INTRO: "You're 27. Tonight you meet your girlfriend's parents for the first time.<br><br>Her father, the oldest at the table, has just filled your glass.",
   INTRO_BUTTON: "Raise your glass",
   ACT_Q: "Toast him.",
   ACT_HINT: "Drag your glass to his.",
   NAME_Q: "What did you see in the video?",
   NAME_HINT: "Tap the words that fit. Up to 3.",
+  // extra question, only for Korean contributors (?session=korean)
+  NOTE_Q: "In one sentence: what does this toast mean to you?",
+  WHO_Q: "Who are you? (e.g. Korean teacher, 34)",
 
   // ---------- word field (x/y in a 300 × 400 field) ----------
   // If you change ids, change ALLOWED in Code.gs too.
@@ -175,9 +188,9 @@ const CONFIG = {
   STEPS: [
     {scene:"toast", q:"What did you just do?", sub:"Every outline is one of your glasses."},
     {scene:"toast", toastStats:true, q:"You knew who he was.", sub:""},
-    {scene:"toast", korean:true, q:"How you'd toast him in Korea.", sub:"<span class='or'>[A Korean contributor's words on the toast — fill in, e.g. “With someone older, your glass goes lower.”]</span>"},
+    {scene:"toast", korean:true, q:"How you'd toast him in Korea.", sub:"", quote:0},
     {scene:"words", q:"And what did you see?", sub:"Every line runs from your glass through the words you chose."},
-    {scene:"words", korean:true, q:"How it reads in Korea.", sub:"<span class='or'>[A Korean contributor's words on the meaning — fill in, e.g. “It shows you know your place.”]</span>"},
+    {scene:"words", korean:true, q:"How it reads in Korea.", sub:"", quote:1},
     {scene:"words", korean:true, stats:true, q:"Would you reconsider?", sub:""}
   ],
   KOREAN: {
@@ -352,18 +365,23 @@ function initVote(){
     $("send").disabled=!picked.length;
   }
   $("redo").onclick=()=>{picked=[];redrawLines(false);wordsG.querySelectorAll(".word").forEach(n=>n.classList.remove("on"));updateBar();};
-  $("send").onclick=async()=>{
+  const isKo=SESSION===CONFIG.KOREAN_SESSION;
+  $("nQ").textContent=CONFIG.NOTE_Q; $("nWho").placeholder=CONFIG.WHO_Q; $("nText").placeholder="…";
+  ["nText","nWho"].forEach(id=>$(id).addEventListener("touchstart",e=>e.stopPropagation(),{passive:true}));
+  $("send").onclick=()=>{ if(isKo){ $("note").style.display="flex"; } else submit("",""); };
+  $("nSend").onclick=()=>{ $("nSend").disabled=true; submit($("nText").value.trim(),$("nWho").value.trim()); };
+  async function submit(note,who){
     $("send").disabled=true;
-    const vote={session:SESSION,words:picked,contact,hands,path:pts,device:TEST?"test":"phone"};
+    const vote={session:SESSION,words:picked,contact,hands,path:pts,note,who,device:TEST?"test":"phone"};
     try{
       if(CONFIG.SCRIPT_URL){
         await fetch(CONFIG.SCRIPT_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(vote)});
       }else{const all=JSON.parse(store("ct_demo_"+SESSION)||"[]");all.push(vote);store("ct_demo_"+SESSION,JSON.stringify(all));}
       if(!TEST) store("ct_voted_"+SESSION,"1");
-      $("done").style.display="flex";
+      $("note").style.display="none"; $("done").style.display="flex";
       if(TEST) setTimeout(()=>location.reload(),1300);
-    }catch(err){$("send").disabled=false;toast("No connection — try again");}
-  };
+    }catch(err){$("send").disabled=false;$("nSend").disabled=false;toast("No connection — try again");}
+  }
 }
 function setQ(q,h){$("vQ").textContent=q;$("vHint").textContent=h;}
 
@@ -417,6 +435,15 @@ function initResults(){
     else{ kT.innerHTML=""; buildWords(true); if(s.korean) drawKoreanWords(true); else kW.innerHTML=""; }
     if(s.stats) $("rSub").innerHTML=statsText();
     if(s.toastStats) $("rSub").innerHTML=toastStatsText();
+    if(s.quote!==undefined) $("rSub").innerHTML=quoteText(s.quote);
+  }
+  // real sentences from Korean contributors (asked on their phone) — nothing typed in by hand
+  function quoteText(i){
+    const q=kRows.filter(r=>r.note);
+    if(!q.length) return "";
+    const r=q[Math.min(i,q.length-1)];
+    const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    return `<span class='or'>“${esc(r.note)}”</span>`+(r.who?`<br><span style="font-size:.8em">— ${esc(r.who)}</span>`:"");
   }
 
   // ----- scene 1 -----
@@ -513,7 +540,7 @@ function initResults(){
     const n=rows.length; if(!n) return "Your girlfriend's father, the oldest person at the table.";
     const notLower=rows.filter(r=>heightClass(+r.contact||0)!=="lower").length;
     const two=rows.filter(r=>+r.hands===2).length;
-    return `Your girlfriend's father, the oldest person at the table.<br><b>${notLower}</b> of ${n} of you still toasted at his height or higher.<br><b>${two}</b> of ${n} of you used both hands.`;
+    return `Your girlfriend's father, the oldest person at the table.<br><b>${notLower}</b> of ${n} of you toasted at his height or higher.<br><b>${two}</b> of ${n} of you used both hands.`;
   }
   function statsText(){
     const n=rows.length; if(!n) return "";
@@ -540,6 +567,7 @@ function initResults(){
       if(CONFIG.STEPS[step].scene==="words") buildWords(false);
       if(CONFIG.STEPS[step].stats) $("rSub").innerHTML=statsText();
       if(CONFIG.STEPS[step].toastStats) $("rSub").innerHTML=toastStatsText();
+      if(CONFIG.STEPS[step].quote!==undefined) $("rSub").innerHTML=quoteText(CONFIG.STEPS[step].quote);
       $("rCount").textContent=rows.length+(rows.length===1?" reading":" readings")+(CONFIG.SCRIPT_URL?"":" · demo mode");
     }catch(e){$("rCount").textContent="Can't reach the sheet — check SCRIPT_URL";}
   }
