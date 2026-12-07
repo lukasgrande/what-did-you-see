@@ -6,7 +6,7 @@
 <title>A dinner in Seoul</title>
 <style>
 /* ============================================================
-   Cultural Translation — Pitch 1 opener (v4: drag hint, Korean session fully in Korean)
+   Cultural Translation — Pitch 1 opener (v6: translated Korean quotes, all quotes listed, final 'visual trace' page)
    Vote view:    index.html
    Results view: index.html?view=results
    Test mode:    index.html?test=1   (vote more than once)
@@ -58,6 +58,10 @@ button.b:disabled{opacity:.3}
 .rq{font-size:clamp(28px,3.3vw,52px);line-height:1.08;font-weight:500;margin-top:10px}
 .rsub{font-size:clamp(14px,1.25vw,20px);color:var(--mute);margin-top:18px;line-height:1.45}
 .rsub b{color:var(--ink);font-weight:500}
+.quotes{display:flex;flex-direction:column;gap:1.1em}
+.quotes.many{font-size:.85em;gap:.9em}
+.quotes .en{color:var(--ink)}
+.quotes .who{font-size:.8em}
 .or{color:var(--or)}
 .steps{display:flex;gap:6px;margin-top:22px}
 .steps i{width:22px;height:2px;background:var(--line)}
@@ -225,14 +229,25 @@ const CONFIG = {
 
   // ---------- results / reveal ----------
   R_KICKER: "Your readings",
+  // English for the Korean one-sentence answers. Preferred: type it into the sheet (column J "note_en",
+  // column K "who_en"); this list is only a fallback. Key = the Korean sentence exactly as written.
+  NOTE_EN: {
+    "존중의 의미. 만나 뵈어서 반갑다는 의미": "It means respect. And that I'm honoured to meet him."
+  },
+  // occupations in the "who are you?" field, translated automatically if the sheet has no "who_en"
+  WHO_EN: {"한국어 선생님":"Korean teacher","대학원생":"graduate student","대학생":"university student","학생":"student",
+    "선생님":"teacher","교사":"teacher","회사원":"office worker","직장인":"office worker","주부":"homemaker",
+    "디자이너":"designer","개발자":"developer","엔지니어":"engineer","간호사":"nurse","의사":"doctor",
+    "프리랜서":"freelancer","공무원":"civil servant","자영업자":"self-employed","은퇴":"retired","남자":"man","여자":"woman"},
   // scene: "toast" (glasses + heights) or "words" (lines through the words)
   STEPS: [
     {scene:"toast", q:"What did you just do?", sub:"Every outline is one of your glasses."},
     {scene:"toast", toastStats:true, q:"You knew who he was.", sub:""},
-    {scene:"toast", korean:true, q:"How some Koreans would toast him.", sub:"", quote:0},
+    {scene:"toast", korean:true, q:"How some Koreans would toast him.", sub:"", quotes:true},
     {scene:"words", q:"And how did you read it?", sub:"Every line runs from your glass through the words you chose."},
-    {scene:"words", korean:true, q:"How some Koreans read it.", sub:"", quote:1},
-    {scene:"words", korean:true, stats:true, q:"Would you reconsider?", sub:""}
+    {scene:"words", korean:true, q:"How some Koreans read it.", sub:"", quotes:true},
+    {scene:"words", korean:true, stats:true, q:"Would you reconsider?", sub:""},
+    {scene:"trace", kicker:"Cultural Translation — Beyond Words", q:"A visual trace.", sub:""}
   ],
   KOREAN: {
     // the orange layer is built from the real answers in KOREAN_SESSION (no invented data)
@@ -464,7 +479,10 @@ function initResults(){
   const faint=el("g",{opacity:.12},W); place(glassShape(faint),H.x,H.y);
   const wLines=el("g",{},W), wPills=el("g",{},W), kW=el("g",{},W);
 
-  let step=0, rows=[], kRows=[], shown=new Set(), lastWordsKey="", lastK="";
+  // ---------- scene 3: the visual trace (all word lines, nothing else) ----------
+  const TR=el("g",{style:sceneStyle+";opacity:0"},svg);
+
+  let step=0, rows=[], kRows=[], shown=new Set(), lastWordsKey="", lastK="", lastTrace="";
   // Korean answers are always shown on the LEFT side of his glass (only the side is mirrored, never the height)
   const mirror=p=>p.map(q=>[q[0]>H.x?2*H.x-q[0]:q[0],q[1]]);
   const kGlass=r=>[H.x-TOUCH,H.y+(+r.contact||0)];
@@ -476,26 +494,41 @@ function initResults(){
   function render(){
     const s=CONFIG.STEPS[step];
     $("rQ").innerHTML=s.q; $("rSub").innerHTML=s.sub;
+    $("rKicker").textContent=s.kicker||CONFIG.R_KICKER;
     [...$("rSteps").children].forEach((n,i)=>n.classList.toggle("on",i<=step));
-    $("rSrc").textContent=s.korean?(kRows.length?K.sourceText(kRows.length):"No Korean readings yet — collect them with ?session="+CONFIG.KOREAN_SESSION):"";
-    const toast=s.scene==="toast";
-    T.style.opacity=toast?1:0; W.style.opacity=toast?0:1;
+    $("rSrc").textContent=s.korean?(kRows.length?K.sourceText(kRows.length):"No Korean readings yet — collect them with ?session="+CONFIG.KOREAN_SESSION):(s.scene==="trace"&&kRows.length?K.sourceText(kRows.length):"");
+    const toast=s.scene==="toast", trace=s.scene==="trace";
+    T.style.opacity=toast?1:0; W.style.opacity=(!toast&&!trace)?1:0; TR.style.opacity=trace?1:0;
     // dim the jury layer a bit while the Korean layer is on
     trails.style.opacity=ghosts.style.opacity=(toast&&s.korean)?.4:1;
     wLines.style.opacity=(!toast&&s.korean)?.45:1;
-    if(toast){ kW.innerHTML=""; if(s.korean) drawKoreanToast(true); else kT.innerHTML=""; }
-    else{ kT.innerHTML=""; buildWords(true); if(s.korean) drawKoreanWords(true); else kW.innerHTML=""; }
+    if(toast){ kW.innerHTML=""; TR.innerHTML=""; if(s.korean) drawKoreanToast(true); else kT.innerHTML=""; }
+    else if(trace){ kT.innerHTML=""; kW.innerHTML=""; drawTrace(true); }
+    else{ kT.innerHTML=""; TR.innerHTML=""; buildWords(true); if(s.korean) drawKoreanWords(true); else kW.innerHTML=""; }
     if(s.stats) $("rSub").innerHTML=statsText();
     if(s.toastStats) $("rSub").innerHTML=toastStatsText();
-    if(s.quote!==undefined) $("rSub").innerHTML=quoteText(s.quote);
+    if(s.quotes) $("rSub").innerHTML=quoteList();
   }
-  // real sentences from Korean contributors (asked on their phone) — nothing typed in by hand
-  function quoteText(i){
+  // real sentences from Korean contributors (asked on their phone), Korean first, English below
+  const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const hasKo=t=>/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/.test(t);
+  function noteEn(r){ return r.note_en||CONFIG.NOTE_EN[String(r.note).trim()]||""; }
+  function whoEn(r){
+    if(r.who_en) return r.who_en;
+    let t=String(r.who||"").replace(/(\d+)\s*(세|살)/g,"$1");
+    Object.keys(CONFIG.WHO_EN).sort((a,b)=>b.length-a.length).forEach(k=>{t=t.split(k).join(CONFIG.WHO_EN[k]);});
+    return hasKo(t)?"":t;   // only show English if everything could be translated
+  }
+  function quoteList(){
     const q=kRows.filter(r=>r.note);
     if(!q.length) return "";
-    const r=q[Math.min(i,q.length-1)];
-    const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-    return `<span class='or'>“${esc(r.note)}”</span>`+(r.who?`<br><span style="font-size:.8em">— ${esc(r.who)}</span>`:"");
+    const show=q.slice(-4), more=q.length-show.length;
+    return `<div class="quotes${show.length>1?" many":""}">`+show.map(r=>{
+      const en=noteEn(r), we=whoEn(r);
+      return `<div><span class="or">“${esc(r.note)}”</span>`+
+        (en?`<br><span class="en">“${esc(en)}”</span>`:"")+
+        (r.who?`<br><span class="who">— ${esc(r.who)}${we&&we!==r.who?" · "+esc(we):""}</span>`:"")+`</div>`;
+    }).join("")+(more>0?`<div class="who">+ ${more} more</div>`:"")+`</div>`;
   }
 
   // ----- scene 1 -----
@@ -588,6 +621,23 @@ function initResults(){
       if(counts[id]>1){const c=el("text",{x:cx+tw/2+2,y:w.y-fs*0.4,"font-size":7,fill:"#9C454B"},g); c.textContent=counts[id];}
     });
   }
+  // ----- scene 3: every line from choosing words, laid over each other -----
+  function drawTrace(anim){
+    TR.innerHTML=""; lastTrace=rows.length+"|"+kRows.length;
+    const all=[...rows.map(r=>({r,ko:false})),...kRows.map(r=>({r,ko:true}))];
+    all.forEach(({r,ko},ri)=>{
+      const e=ko?kGlass(r):endOf(r);
+      const stops=[[e[0],e[1]-G.h],...(r.words||[]).map(id=>CONFIG.WORDS.find(w=>w.id===id)).filter(Boolean).map(wordAnchor)];
+      for(let i=1;i<stops.length;i++){
+        const segPts=[stops[i-1],stops[i]], offs=ko&&+r.hands===2?[-1.8,1.8]:[0];
+        offs.forEach(o=>{
+          const a=o?offset(segPts,o):segPts;
+          const p=el("path",{d:seg(a[0],a[1],ko?i+ri*3+7:i+ri),fill:"none",stroke:ko?"#9C454B":"#1a1a1a","stroke-width":.9,"stroke-opacity":ko?1:.38,"stroke-linecap":"round"},TR);
+          if(anim){animate(p,"1.4s");p.style.animationDelay=(ri*0.08+(i-1)*0.3)+"s";}
+        });
+      }
+    });
+  }
   function toastStatsText(){
     const n=rows.length; if(!n) return "Your girlfriend's father, the oldest person at the table.";
     const notLower=rows.filter(r=>heightClass(+r.contact||0)!=="lower").length;
@@ -617,9 +667,10 @@ function initResults(){
       const kKey=kRows.length+"";
       if(kKey!==lastK){ lastK=kKey; const st=CONFIG.STEPS[step]; if(st.korean){ st.scene==="toast"?drawKoreanToast(false):drawKoreanWords(false); $("rSrc").textContent=kRows.length?K.sourceText(kRows.length):""; } }
       if(CONFIG.STEPS[step].scene==="words") buildWords(false);
+      if(CONFIG.STEPS[step].scene==="trace"){ const tk=rows.length+"|"+kRows.length; if(tk!==lastTrace){ lastTrace=tk; drawTrace(false); } }
       if(CONFIG.STEPS[step].stats) $("rSub").innerHTML=statsText();
       if(CONFIG.STEPS[step].toastStats) $("rSub").innerHTML=toastStatsText();
-      if(CONFIG.STEPS[step].quote!==undefined) $("rSub").innerHTML=quoteText(CONFIG.STEPS[step].quote);
+      if(CONFIG.STEPS[step].quotes) $("rSub").innerHTML=quoteList();
       $("rCount").textContent=rows.length+(rows.length===1?" reading":" readings")+(CONFIG.SCRIPT_URL?"":" · demo mode");
     }catch(e){$("rCount").textContent="Can't reach the sheet — check SCRIPT_URL";}
   }
