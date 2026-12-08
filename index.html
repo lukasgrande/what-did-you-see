@@ -6,7 +6,7 @@
 <title>A dinner in Seoul</title>
 <style>
 /* ============================================================
-   Cultural Translation — Pitch 1 opener (v6.1: translated Korean quotes, all quotes listed, final 'visual trace' page)
+   Cultural Translation — Pitch 1 opener (v6.2: Korean quotes split across two pages, 'with both hands' label moved below the traces)
    Vote view:    index.html
    Results view: index.html?view=results
    Test mode:    index.html?test=1   (vote more than once)
@@ -243,9 +243,9 @@ const CONFIG = {
   STEPS: [
     {scene:"toast", q:"What did you just do?", sub:"Every outline is one of your glasses."},
     {scene:"toast", toastStats:true, q:"You knew who he was.", sub:""},
-    {scene:"toast", korean:true, q:"How some Koreans would toast him.", sub:"", quotes:true},
+    {scene:"toast", korean:true, q:"How some Koreans would toast him.", sub:"", quotes:1},   // first half of the Korean quotes
     {scene:"words", q:"And how did you read it?", sub:"Every line runs from your glass through the words you chose."},
-    {scene:"words", korean:true, q:"How some Koreans read it.", sub:"", quotes:true},
+    {scene:"words", korean:true, q:"How some Koreans read it.", sub:"", quotes:2},   // second half
     {scene:"words", korean:true, stats:true, q:"Would you reconsider?", sub:""},
     {scene:"trace", kicker:"Cultural Translation — Beyond Words", q:"A visual trace.", sub:""}
   ],
@@ -507,7 +507,7 @@ function initResults(){
     else{ kT.innerHTML=""; TR.innerHTML=""; buildWords(true); if(s.korean) drawKoreanWords(true); else kW.innerHTML=""; }
     if(s.stats) $("rSub").innerHTML=statsText();
     if(s.toastStats) $("rSub").innerHTML=toastStatsText();
-    if(s.quotes) $("rSub").innerHTML=quoteList();
+    if(s.quotes) $("rSub").innerHTML=quoteList(s.quotes);
   }
   // real sentences from Korean contributors (asked on their phone), Korean first, English below
   const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -519,10 +519,14 @@ function initResults(){
     Object.keys(CONFIG.WHO_EN).sort((a,b)=>b.length-a.length).forEach(k=>{t=t.split(k).join(CONFIG.WHO_EN[k]);});
     return hasKo(t)?"":t;   // only show English if everything could be translated
   }
-  function quoteList(){
+  // part 1 = first half of the (latest 4) quotes, part 2 = second half; a single quote shows on both pages
+  function quoteList(part){
     const q=kRows.filter(r=>r.note);
     if(!q.length) return "";
-    const show=q.slice(-4), more=q.length-show.length;
+    const all=q.slice(-4), half=Math.ceil(all.length/2);
+    let show=part===1?all.slice(0,half):part===2?all.slice(half):all;
+    if(!show.length) show=all;
+    const more=part===1?0:q.length-all.length;
     return `<div class="quotes${show.length>1?" many":""}">`+show.map(r=>{
       const en=noteEn(r), we=whoEn(r);
       return `<div><span class="or">“${esc(r.note)}”</span>`+
@@ -548,8 +552,8 @@ function initResults(){
     }
     if(two){
       const g=el("g",{class:anim?"fade":"",style:anim?"animation-delay:1.4s":""},kT);
-      const a=el("text",{x:46,y:262,"text-anchor":"middle","font-size":14,fill:"#9C454B"},g);a.textContent=K.toastTerm.ko;
-      const b=el("text",{x:46,y:273,"text-anchor":"middle","font-size":7,fill:"#9C454B"},g);b.textContent=K.toastTerm.en;
+      const a=el("text",{x:46,y:350,"text-anchor":"middle","font-size":14,fill:"#9C454B"},g);a.textContent=K.toastTerm.ko;
+      const b=el("text",{x:46,y:361,"text-anchor":"middle","font-size":7,fill:"#9C454B"},g);b.textContent=K.toastTerm.en;
     }
   }
   function addToastRows(){
@@ -670,7 +674,7 @@ function initResults(){
       if(CONFIG.STEPS[step].scene==="trace"){ const tk=rows.length+"|"+kRows.length; if(tk!==lastTrace){ lastTrace=tk; drawTrace(false); } }
       if(CONFIG.STEPS[step].stats) $("rSub").innerHTML=statsText();
       if(CONFIG.STEPS[step].toastStats) $("rSub").innerHTML=toastStatsText();
-      if(CONFIG.STEPS[step].quotes) $("rSub").innerHTML=quoteList();
+      if(CONFIG.STEPS[step].quotes) $("rSub").innerHTML=quoteList(CONFIG.STEPS[step].quotes);
       $("rCount").textContent=rows.length+(rows.length===1?" reading":" readings")+(CONFIG.SCRIPT_URL?"":" · demo mode");
     }catch(e){$("rCount").textContent="Can't reach the sheet — check SCRIPT_URL";}
   }
